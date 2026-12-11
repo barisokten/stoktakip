@@ -7,6 +7,8 @@ import { FlaskArt, LeafArt } from '@/components/illustrations';
 import { Card, EmptyState, ErrorState, levelOf, Loading, Screen, SectionHeader, Text, TopBar } from '@/components/ui';
 import { useAromas, useRecentActivity, useTobaccoStock } from '@/features/api';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { useOutbox } from '@/features/offline/OutboxProvider';
+import { applyPendingToAromas, pendingTobaccoDelta, toPendingActivity } from '@/features/offline/pending';
 import { toUserMessage } from '@/lib/errors';
 import { firstName, formatLongDate, formatNumber } from '@/lib/format';
 import { useSignatureUrls } from '@/lib/signatures';
@@ -19,9 +21,14 @@ export default function HomeScreen() {
   const aromas = useAromas();
   const recent = useRecentActivity(6);
   const sigs = useSignatureUrls((recent.data ?? []).map((r) => r.signature_path));
+  const { items: queued } = useOutbox();
+  const pendingRows = queued.map(toPendingActivity).reverse();
+  const aromaView = applyPendingToAromas(aromas.data ?? [], queued);
 
-  const totalKg = stock.data ? stock.data.CHOPPED.net_kg + stock.data.LEAF.net_kg : null;
-  const critical = (aromas.data ?? []).filter((a) => levelOf(a.remaining_amount, a.initial_amount) === 'critical');
+  const totalKg = stock.data
+    ? stock.data.CHOPPED.net_kg + stock.data.LEAF.net_kg + pendingTobaccoDelta(queued, 'CHOPPED') + pendingTobaccoDelta(queued, 'LEAF')
+    : null;
+  const critical = aromaView.filter((a) => levelOf(a.remaining_amount, a.initial_amount) === 'critical');
   const refreshing = stock.isRefetching || aromas.isRefetching || recent.isRefetching;
 
   return (
@@ -50,7 +57,7 @@ export default function HomeScreen() {
           index="2. Modül"
           title="Aroma"
           metricLabel="Takip edilen malzeme"
-          metric={aromas.data ? `${aromas.data.length} kalem` : '—'}
+          metric={aromas.data ? `${aromaView.length} kalem` : '—'}
           cta="Harcama gir"
           onPress={() => router.navigate('/aroma')}
         />
@@ -70,9 +77,16 @@ export default function HomeScreen() {
       ) : null}
 
       <SectionHeader title="Son hareketler" right="Tümü imzalı" />
+      {pendingRows.length ? (
+        <Card style={{ paddingVertical: 4, marginBottom: 12 }}>
+          {pendingRows.map((p, i) => (
+            <ActivityRow key={p.id} item={p} first={i === 0} />
+          ))}
+        </Card>
+      ) : null}
       {recent.isPending ? (
         <Loading />
-      ) : recent.isError ? (
+      ) : recent.isError && !recent.data ? (
         <ErrorState message={toUserMessage(recent.error)} onRetry={() => void recent.refetch()} />
       ) : recent.data.length === 0 ? (
         <Card>

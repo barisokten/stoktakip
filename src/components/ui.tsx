@@ -22,6 +22,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { fonts, radius, TOUCH, useTheme } from '@/theme';
+import { SyncBanner } from './SyncBanner';
 
 /* ------------------------------- Metin ------------------------------- */
 
@@ -96,7 +97,8 @@ export function TopBar({ title, subtitle, right, left }: { title: string; subtit
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.topbar, { paddingTop: insets.top + 12, backgroundColor: c.bg }]}>
+    <View style={{ backgroundColor: c.bg }}>
+    <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
       {left}
       <View style={{ flex: 1 }}>
         <Text variant="title" accessibilityRole="header" numberOfLines={1}>
@@ -109,6 +111,8 @@ export function TopBar({ title, subtitle, right, left }: { title: string; subtit
         ) : null}
       </View>
       {right}
+    </View>
+    <SyncBanner />
     </View>
   );
 }

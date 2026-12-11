@@ -5,7 +5,9 @@ import { KeyboardAvoidingView, Platform, View } from 'react-native';
 
 import { useToast } from '@/components/Toast';
 import { Button, Field, Screen, Segmented, TextField } from '@/components/ui';
-import { useCreateAroma } from '@/features/api';
+import { useAromas, useCreateAroma } from '@/features/api';
+import { QUEUED_NOTE, useOutbox } from '@/features/offline/OutboxProvider';
+import { applyPendingToAromas } from '@/features/offline/pending';
 import { useSignedForm } from '@/features/forms/useSignedForm';
 import type { AmountUnit } from '@/lib/database.types';
 import { toUserMessage } from '@/lib/errors';
@@ -15,6 +17,8 @@ export default function NewAromaScreen() {
   const toast = useToast();
   const create = useCreateAroma();
   const form = useSignedForm();
+  const existing = useAromas(true);
+  const { items: queued } = useOutbox();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [unit, setUnit] = useState<AmountUnit>('L');
@@ -25,14 +29,20 @@ export default function NewAromaScreen() {
     const a = roundTo(parseAmount(amount), 3);
     const e: typeof errors = {};
     if (n.length < 2) e.name = 'Malzeme adını girin.';
+    else if (
+      applyPendingToAromas(existing.data ?? [], queued).some(
+        (x) => x.name.toLocaleLowerCase('tr-TR') === n.toLocaleLowerCase('tr-TR'),
+      )
+    )
+      e.name = 'Bu adla tanımlı bir malzeme zaten var.';
     if (!(a > 0)) e.amount = 'Başlangıç miktarı sıfırdan büyük olmalı.';
     setErrors(e);
     if (e.name || e.amount) return;
     const signed = await form.collect();
     if (!signed) return;
     try {
-      await create.mutateAsync({ ...signed, name: n, amount: a, unit });
-      toast.success(`${n} tanımlandı.`);
+      const r = await create.mutateAsync({ ...signed, name: n, amount: a, unit });
+      toast.success(r.status === 'synced' ? `${n} tanımlandı.` : `${n} tanımlandı. ${QUEUED_NOTE}`);
       router.back();
     } catch (err) {
       const msg = toUserMessage(err, 'Malzeme tanımlanamadı.');

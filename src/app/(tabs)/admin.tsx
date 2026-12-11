@@ -90,8 +90,8 @@ function Summary() {
   const users = useUsers();
 
   if (stock.isPending || aromas.isPending) return <Loading />;
-  if (stock.isError) return <ErrorState message={toUserMessage(stock.error)} onRetry={() => void stock.refetch()} />;
-  if (aromas.isError) return <ErrorState message={toUserMessage(aromas.error)} onRetry={() => void aromas.refetch()} />;
+  if (stock.isError && !stock.data) return <ErrorState message={toUserMessage(stock.error)} onRetry={() => void stock.refetch()} />;
+  if (aromas.isError && !aromas.data) return <ErrorState message={toUserMessage(aromas.error)} onRetry={() => void aromas.refetch()} />;
 
   const s = stock.data;
   const active = (users.data ?? []).filter((u) => u.is_active);
@@ -241,7 +241,7 @@ function People() {
 
       {users.isPending ? (
         <Loading />
-      ) : users.isError ? (
+      ) : users.isError && !users.data ? (
         <ErrorState message={toUserMessage(users.error)} onRetry={() => void users.refetch()} />
       ) : list.length === 0 ? (
         <Card>
@@ -306,7 +306,7 @@ function HistoryList() {
       <SectionHeader title="İmzalı işlem geçmişi" right={items.length ? `${items.length}${feed.hasNextPage ? '+' : ''} kayıt` : undefined} />
       {feed.isPending ? (
         <Loading />
-      ) : feed.isError ? (
+      ) : feed.isError && !feed.data ? (
         <ErrorState message={toUserMessage(feed.error)} onRetry={() => void feed.refetch()} />
       ) : items.length === 0 ? (
         <Card>

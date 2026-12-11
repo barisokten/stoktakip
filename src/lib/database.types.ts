@@ -39,6 +39,7 @@ export type Database = {
           note: string | null;
           created_by: string;
           created_at: string;
+          client_id: string | null;
         };
         Insert: never;
         Update: never;
@@ -72,6 +73,7 @@ export type Database = {
           signature_path: string;
           created_by: string;
           created_at: string;
+          client_id: string | null;
         };
         Insert: never;
         Update: never;
@@ -119,6 +121,7 @@ export type Database = {
           p_receiver_name: string;
           p_signature_path: string;
           p_note?: string | null;
+          p_client_id?: string | null;
         };
         Returns: Database['public']['Tables']['tobacco_transactions']['Row'];
       };
@@ -130,6 +133,7 @@ export type Database = {
           p_action_date: string;
           p_user_name: string;
           p_signature_path: string;
+          p_client_id?: string | null;
         };
         Returns: Database['public']['Tables']['aromas']['Row'];
       };
@@ -140,6 +144,7 @@ export type Database = {
           p_action_date: string;
           p_user_name: string;
           p_signature_path: string;
+          p_client_id?: string | null;
         };
         Returns: Database['public']['Tables']['aroma_logs']['Row'];
       };
@@ -150,6 +155,7 @@ export type Database = {
           p_action_date: string;
           p_user_name: string;
           p_signature_path: string;
+          p_client_id?: string | null;
         };
         Returns: Database['public']['Tables']['aroma_logs']['Row'];
       };

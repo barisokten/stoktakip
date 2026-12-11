@@ -20,6 +20,8 @@ import {
   TextField,
 } from '@/components/ui';
 import { useArchiveAroma, useAroma, useAromaLogs, useAromaMovement } from '@/features/api';
+import { QUEUED_NOTE, useOutbox } from '@/features/offline/OutboxProvider';
+import { applyPendingToAromas, toPendingActivity } from '@/features/offline/pending';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useSignedForm } from '@/features/forms/useSignedForm';
 import type { ActivityItem, Aroma, AromaLog } from '@/lib/database.types';
@@ -50,18 +52,25 @@ export default function AromaDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const aroma = useAroma(id);
   const logs = useAromaLogs(id);
+  const { items: queued } = useOutbox();
+  // Bekleyen işlemler dahil güncel hâl; çevrimdışı tanımlanan malzeme de burada bulunur.
+  const view = applyPendingToAromas(aroma.data ? [aroma.data] : [], queued).find((a) => a.id === id);
+  const pendingLogs = queued
+    .filter((i) => (i.kind === 'AROMA_USE' || i.kind === 'AROMA_RESTOCK' ? i.aromaId === id : i.kind === 'AROMA_CREATE' && i.id === id))
+    .map(toPendingActivity)
+    .reverse();
 
   return (
     <>
-      <Stack.Screen options={{ title: aroma.data?.name ?? '' }} />
-      {aroma.isPending ? (
+      <Stack.Screen options={{ title: view?.name ?? '' }} />
+      {!view && aroma.isPending ? (
         <Loading />
-      ) : aroma.isError ? (
+      ) : !view ? (
         <View style={{ padding: 16 }}>
-          <ErrorState message={toUserMessage(aroma.error)} onRetry={() => void aroma.refetch()} />
+          <ErrorState message={aroma.isError ? toUserMessage(aroma.error) : 'Malzeme bulunamadı.'} onRetry={() => void aroma.refetch()} />
         </View>
       ) : (
-        <Detail aroma={aroma.data} logs={logs.data ?? []} logsLoading={logs.isPending} onRefresh={() => {
+        <Detail aroma={view} pendingLogs={pendingLogs} logs={logs.data ?? []} logsLoading={logs.isPending && !pendingLogs.length} onRefresh={() => {
           void aroma.refetch();
           void logs.refetch();
         }} refreshing={aroma.isRefetching || logs.isRefetching} />
@@ -72,12 +81,14 @@ export default function AromaDetailScreen() {
 
 function Detail({
   aroma: a,
+  pendingLogs,
   logs,
   logsLoading,
   onRefresh,
   refreshing,
 }: {
-  aroma: Aroma;
+  aroma: Aroma & { pendingCount?: number };
+  pendingLogs: ReturnType<typeof toPendingActivity>[];
   logs: AromaLog[];
   logsLoading: boolean;
   onRefresh: () => void;
@@ -108,12 +119,13 @@ function Detail({
     const signed = await form.collect();
     if (!signed) return;
     try {
-      const log = await move.mutateAsync({ ...signed, aromaId: a.id, amount: v, kind: mode });
-      toast.success(
+      const expected = roundTo(mode === 'USE' ? a.remaining_amount - v : a.remaining_amount + v, 3);
+      const r = await move.mutateAsync({ ...signed, aroma: a, amount: v, kind: mode });
+      const msg =
         mode === 'USE'
-          ? `${formatNumber(v, 3)} ${u} düşüldü. Kalan: ${formatNumber(log.remaining_after, 3)} ${u}`
-          : `${formatNumber(v, 3)} ${u} eklendi. Yeni stok: ${formatNumber(log.remaining_after, 3)} ${u}`,
-      );
+          ? `${formatNumber(v, 3)} ${u} düşüldü. Kalan: ${formatNumber(expected, 3)} ${u}`
+          : `${formatNumber(v, 3)} ${u} eklendi. Yeni stok: ${formatNumber(expected, 3)} ${u}`;
+      toast.success(r.status === 'synced' ? msg : `${msg}. ${QUEUED_NOTE}`);
       setAmount('');
       form.reset();
       setFormKey((k) => k + 1);
@@ -212,10 +224,17 @@ function Detail({
           </>
         )}
 
-        <SectionHeader title="Hareket kaydı" right={`${logs.length} işlem`} />
+        <SectionHeader title="Hareket kaydı" right={`${logs.length + pendingLogs.length} işlem`} />
+        {pendingLogs.length ? (
+          <Card style={{ paddingVertical: 4, marginBottom: 12 }}>
+            {pendingLogs.map((p, i) => (
+              <ActivityRow key={p.id} item={p} first={i === 0} />
+            ))}
+          </Card>
+        ) : null}
         {logsLoading ? (
           <Loading />
-        ) : (
+        ) : logs.length === 0 ? null : (
           <Card style={{ paddingVertical: 4 }}>
             {logs.map((l, i) => (
               <ActivityRow key={l.id} item={toActivity(l, a)} first={i === 0} signatureUrl={sigs.data?.[l.signature_path]} />

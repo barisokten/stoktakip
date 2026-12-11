@@ -13,8 +13,8 @@ import type {
   TobaccoType,
   UserRole,
 } from '@/lib/database.types';
-import { uploadSignature } from '@/lib/signatures';
 import { supabase } from '@/lib/supabase';
+import { useSubmitRecord } from './offline/OutboxProvider';
 
 export const qk = {
   stock: ['tobacco-stock'] as const,
@@ -73,27 +73,14 @@ export function useTobaccoTransactions(movement: MovementType, type: TobaccoType
 export type SignedInput = { userId: string; signatureBase64: string; date: string; personName: string };
 
 export function useRecordTobacco() {
-  const qc = useQueryClient();
+  const submit = useSubmitRecord();
   return useMutation({
-    mutationFn: async (v: SignedInput & { movement: MovementType; type: TobaccoType; amountKg: number; note?: string }) => {
-      const path = await uploadSignature(v.userId, v.signatureBase64);
-      return unwrap(
-        await supabase.rpc('record_tobacco_transaction', {
-          p_movement_type: v.movement,
-          p_tobacco_type: v.type,
-          p_amount_kg: v.amountKg,
-          p_transaction_date: v.date,
-          p_receiver_name: v.personName,
-          p_signature_path: path,
-          p_note: v.note ?? null,
-        }),
-      );
-    },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['tobacco'] });
-      void qc.invalidateQueries({ queryKey: qk.stock });
-      void qc.invalidateQueries({ queryKey: ['activity'] });
-    },
+    networkMode: 'always',
+    mutationFn: (v: SignedInput & { movement: MovementType; type: TobaccoType; amountKg: number }) =>
+      submit(
+        { kind: 'TOBACCO', movement: v.movement, tobaccoType: v.type, amountKg: v.amountKg },
+        { userId: v.userId, signatureBase64: v.signatureBase64, date: v.date, personName: v.personName },
+      ),
   });
 }
 
@@ -148,36 +135,32 @@ function useInvalidateAroma() {
 }
 
 export function useCreateAroma() {
-  const invalidate = useInvalidateAroma();
+  const submit = useSubmitRecord();
   return useMutation({
-    mutationFn: async (v: SignedInput & { name: string; amount: number; unit: AmountUnit }) => {
-      const path = await uploadSignature(v.userId, v.signatureBase64);
-      return unwrap(
-        await supabase.rpc('create_aroma', {
-          p_name: v.name,
-          p_initial_amount: v.amount,
-          p_unit: v.unit,
-          p_action_date: v.date,
-          p_user_name: v.personName,
-          p_signature_path: path,
-        }),
-      );
-    },
-    onSettled: () => invalidate(),
+    networkMode: 'always',
+    mutationFn: (v: SignedInput & { name: string; amount: number; unit: AmountUnit }) =>
+      submit(
+        { kind: 'AROMA_CREATE', name: v.name, amount: v.amount, unit: v.unit },
+        { userId: v.userId, signatureBase64: v.signatureBase64, date: v.date, personName: v.personName },
+      ),
   });
 }
 
 export function useAromaMovement() {
-  const invalidate = useInvalidateAroma();
+  const submit = useSubmitRecord();
   return useMutation({
-    mutationFn: async (v: SignedInput & { aromaId: string; amount: number; kind: 'USE' | 'RESTOCK' }) => {
-      const path = await uploadSignature(v.userId, v.signatureBase64);
-      const common = { p_aroma_id: v.aromaId, p_action_date: v.date, p_user_name: v.personName, p_signature_path: path };
-      return v.kind === 'USE'
-        ? unwrap(await supabase.rpc('record_aroma_usage', { ...common, p_used_amount: v.amount }))
-        : unwrap(await supabase.rpc('restock_aroma', { ...common, p_added_amount: v.amount }));
-    },
-    onSettled: (_d, _e, v) => invalidate(v.aromaId),
+    networkMode: 'always',
+    mutationFn: (v: SignedInput & { aroma: Pick<Aroma, 'id' | 'name' | 'unit'>; amount: number; kind: 'USE' | 'RESTOCK' }) =>
+      submit(
+        {
+          kind: v.kind === 'USE' ? 'AROMA_USE' : 'AROMA_RESTOCK',
+          aromaId: v.aroma.id,
+          aromaName: v.aroma.name,
+          unit: v.aroma.unit,
+          amount: v.amount,
+        },
+        { userId: v.userId, signatureBase64: v.signatureBase64, date: v.date, personName: v.personName },
+      ),
   });
 }
 

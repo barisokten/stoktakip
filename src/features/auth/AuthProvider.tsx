@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -25,10 +26,23 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+const PROFILE_KEY = 'stoktakip.profile.v1';
+
 async function fetchProfile(userId: string): Promise<AppUser | null> {
   const { data, error } = await supabase.from('users').select('*').eq('id', userId).maybeSingle();
   if (error) throw error;
   return data;
+}
+
+/** Son başarılı profil: uygulama internetsiz açıldığında oturumu sürdürmek için. */
+async function cachedProfile(userId: string): Promise<AppUser | null> {
+  try {
+    const raw = await AsyncStorage.getItem(PROFILE_KEY);
+    const p = raw ? (JSON.parse(raw) as AppUser) : null;
+    return p?.id === userId ? p : null;
+  } catch {
+    return null;
+  }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -44,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (msg?: string) => {
       if (msg) setNotice(msg);
       await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      await AsyncStorage.removeItem(PROFILE_KEY).catch(() => undefined);
       setProfile(null);
       setSession(null);
       qc.clear();
@@ -65,9 +80,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return null;
         }
         setProfile(p);
+        void AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(p)).catch(() => undefined);
         return p;
       } catch (e) {
-        // Ağ hatasında mevcut profili koru; ilk açılışta ise oturumu bekletme.
+        // Bağlantı yok: son bilinen profille çevrimdışı devam et.
+        const cached = await cachedProfile(s.user.id);
+        if (cached) {
+          setProfile(cached);
+          return cached;
+        }
         setNotice(toUserMessage(e));
         return null;
       }

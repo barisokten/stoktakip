@@ -15,4 +15,4 @@ psql "$TEST_URL" -q -v ON_ERROR_STOP=1 -f supabase/tests/supabase_stub.sql
 for f in supabase/migrations/*.sql; do
   psql "$TEST_URL" -q -v ON_ERROR_STOP=1 -f "$f"
 done
-psql "$TEST_URL" -q -v ON_ERROR_STOP=1 -f supabase/tests/db_test.sql
+psql "$TEST_URL" -q -o /dev/null -v ON_ERROR_STOP=1 -f supabase/tests/db_test.sql

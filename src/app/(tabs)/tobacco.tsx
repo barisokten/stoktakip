@@ -6,6 +6,8 @@ import { ActivityRow } from '@/components/ActivityRow';
 import { useToast } from '@/components/Toast';
 import { Button, Card, Chip, EmptyState, ErrorState, Field, Loading, Screen, SectionHeader, Segmented, Text, TextField, TopBar } from '@/components/ui';
 import { useRecordTobacco, useTobaccoStock, useTobaccoTransactions } from '@/features/api';
+import { QUEUED_NOTE, useOutbox } from '@/features/offline/OutboxProvider';
+import { pendingTobaccoDelta, toPendingActivity } from '@/features/offline/pending';
 import { useSignedForm } from '@/features/forms/useSignedForm';
 import type { ActivityItem, MovementType, TobaccoTransaction, TobaccoType } from '@/lib/database.types';
 import { toUserMessage } from '@/lib/errors';
@@ -45,9 +47,15 @@ export default function TobaccoScreen() {
   const record = useRecordTobacco();
   const form = useSignedForm();
   const sigs = useSignatureUrls((list.data ?? []).map((t) => t.signature_path));
+  const { items: queued } = useOutbox();
 
   const out = movement === 'OUT';
-  const available = stock.data?.[type].net_kg ?? 0;
+  const netOf = (t: TobaccoType) => roundTo((stock.data?.[t].net_kg ?? 0) + pendingTobaccoDelta(queued, t), 2);
+  const available = netOf(type);
+  const pendingRows = queued
+    .filter((i) => i.kind === 'TOBACCO' && i.movement === movement && i.tobaccoType === type)
+    .map(toPendingActivity)
+    .reverse();
 
   const submit = async () => {
     const kg = roundTo(parseAmount(amount), 2);
@@ -55,15 +63,17 @@ export default function TobaccoScreen() {
       setAmountError('Geçerli bir miktar girin (örn. 125,50).');
       return;
     }
-    if (out && stock.data && kg > available) {
+    if (out && (stock.data || queued.length) && kg > available) {
       setAmountError(`Depoda yalnızca ${formatNumber(available)} kg ${TYPE_LABEL[type].toLocaleLowerCase('tr-TR')} tütün var.`);
       return;
     }
     const signed = await form.collect();
     if (!signed) return;
     try {
-      await record.mutateAsync({ ...signed, movement, type, amountKg: kg });
-      toast.success(`${formatNumber(kg)} kg ${TYPE_LABEL[type].toLocaleLowerCase('tr-TR')} tütün ${out ? 'çıkışı' : 'girişi'} kaydedildi.`);
+      const r = await record.mutateAsync({ ...signed, movement, type, amountKg: kg });
+      const what = `${formatNumber(kg)} kg ${TYPE_LABEL[type].toLocaleLowerCase('tr-TR')} tütün ${out ? 'çıkışı' : 'girişi'}`;
+      if (r.status === 'synced') toast.success(`${what} kaydedildi.`);
+      else toast.success(`${what} alındı. ${QUEUED_NOTE}`);
       setAmount('');
       form.reset();
       setFormKey((k) => k + 1);
@@ -122,7 +132,7 @@ export default function TobaccoScreen() {
                   {TYPE_LABEL[t]} · depoda
                 </Text>
                 <Text style={{ fontFamily: fonts.heading, fontSize: 21, fontVariant: ['tabular-nums'] }} numberOfLines={1} adjustsFontSizeToFit>
-                  {stock.data ? `${formatNumber(stock.data[t].net_kg)} kg` : '—'}
+                  {stock.data || queued.length ? `${formatNumber(netOf(t))} kg` : '—'}
                 </Text>
               </View>
             );
@@ -136,7 +146,7 @@ export default function TobaccoScreen() {
           <Field
             label="Tütün miktarı"
             error={amountError}
-            hint={out && stock.data ? `Çıkışa uygun: ${formatNumber(available)} kg` : undefined}
+            hint={out ? `Çıkışa uygun: ${formatNumber(available)} kg` : undefined}
           >
             <TextField
               value={amount}
@@ -164,16 +174,25 @@ export default function TobaccoScreen() {
 
         <SectionHeader
           title={out ? 'Son çıkışlar' : 'Son girişler'}
-          right={list.data ? `${list.data.length} kayıt` : undefined}
+          right={list.data ? `${list.data.length + pendingRows.length} kayıt` : undefined}
         />
+        {pendingRows.length ? (
+          <Card style={{ paddingVertical: 4, marginBottom: 12 }}>
+            {pendingRows.map((p, i) => (
+              <ActivityRow key={p.id} item={p} first={i === 0} />
+            ))}
+          </Card>
+        ) : null}
         {list.isPending ? (
           <Loading />
-        ) : list.isError ? (
+        ) : list.isError && !list.data ? (
           <ErrorState message={toUserMessage(list.error)} onRetry={() => void list.refetch()} />
         ) : list.data.length === 0 ? (
+          pendingRows.length ? null : (
           <Card>
             <EmptyState icon={PackageOpen} title="Henüz kayıt yok" text="İlk kaydı yukarıdaki formdan ekleyin." />
           </Card>
+          )
         ) : (
           <Card style={{ paddingVertical: 4 }}>
             {list.data.map((t, i) => (

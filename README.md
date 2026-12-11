@@ -15,7 +15,24 @@ Doğranmış/yaprak tütün giriş-çıkışları ile aroma/ilaç tüketimi, **d
 | İlk giriş | Yöneticinin verdiği geçici şifreyle girene zorunlu şifre değişimi |
 | Tütün | Stok (gelen) / Giden ürün × Doğranmış / Yaprak; miktar (`125,50` veya `125.50`), otomatik ama düzenlenebilir tarih-saat, kişi seçici, imza alanı, son hareketler |
 | Aroma | Malzeme tanımlama (L/kg), kalan miktar çubuğu (%40 altı turuncu, %20 altı kırmızı), harcama ve stok ekleme, canlı "kalan = mevcut − harcanan" hesabı, imzalı hareket geçmişi |
+| Çevrimdışı | İnternet yokken kayıtlar telefonda saklanır, bağlantı gelince sırayla ve tekrarsız gönderilir; bekleyen kayıtlar listelerde ve stok rakamlarında görünür |
 | Yönetim | Stok özeti, giriş/çıkış grafikleri, personel listesi (arama, rol/pasif filtresi), personel ekleme/düzenleme/pasifleştirme, geçici şifre, imzalı birleşik işlem geçmişi |
+
+### Çevrimdışı çalışma
+
+Depoda çekmeyen köşeler için uygulama her kaydı önce telefondaki kalıcı bir kuyruğa yazar, sonra sunucuya gönderir.
+
+- **Bağlantı varsa** kayıt birkaç saniye içinde gönderilir ve "kaydedildi" bildirimi çıkar. Sunucu reddederse (ör. yetersiz stok) form hatayı gösterir.
+- **Bağlantı yoksa** kayıt telefonda kalır; "bağlantı gelince gönderilecek" bildirimi çıkar. Üstte turuncu bir bant görünür. Kayıt listede **Bekliyor** etiketiyle durur; stok ve kalan miktarlar onu da hesaba katar.
+- **Bağlantı gelince** (ağ değişince, uygulama öne gelince veya 15 sn'de bir) kayıtlar girildikleri sırayla gönderilir.
+- **Tekrar oluşmaz.** Her kaydın telefonda üretilmiş bir kimliği (`client_id`) vardır. Yanıt yolda kaybolsa bile aynı kayıt sunucuda ikinci kez açılmaz.
+- **Çevrimdışı tanımlanan malzeme** sunucuya ulaşmadan da harcama kaydına açıktır, çünkü malzemenin kimliği telefonda belirlenir.
+- **Sunucu sonradan reddederse** kayıt "Gönderilemedi" olarak işaretlenir (ör. o arada başka biri stoğu bitirmiştir). Profil → **Bekleyen kayıtlar** ekranından nedeni görülür; kayıt tekrar denenir ya da silinir.
+- **İşlem tarihi** kaydın telefonda girildiği andır, gönderildiği an değil. Kuyruk birkaç gün bekleyebilir; bir yıldan eski kayıt kabul edilmez.
+- **Son görülen veriler** (stoklar, listeler, profil) 7 gün telefonda saklanır. Uygulama internetsiz açılsa da kullanılabilir.
+- **Çıkış yaparken** gönderilmemiş kayıt varsa uyarı çıkar. Kayıtlar telefonda kalır; aynı kullanıcı tekrar girince gönderilir.
+
+Yönetici işlemleri (personel yönetimi, arşivleme) internet gerektirir.
 
 ### Güvenlik ve veri bütünlüğü
 
@@ -42,6 +59,7 @@ src/
     login, forgot-password, change-password, password
   components/          tasarım sistemi (ui.tsx), imza alanı, tarih-saat, kişi seçici, toast
   features/            veri katmanı (TanStack Query), oturum, ortak form mantığı
+    offline/           kayıt kuyruğu, senkronizasyon, bekleyen kayıtların ekrana yansıması
   lib/                 Supabase istemcisi, tipler, biçimlendirme, hata çevirisi
   theme/               renk, yazı tipi ve ölçüler (açık + koyu tema)
 supabase/
@@ -135,9 +153,9 @@ Uygulama kimlikleri `app.json` içindedir: `com.firmaadi.stoktakip`. Firmanıza 
 | Tablo | Alanlar |
 |---|---|
 | `users` | id (= auth.users.id), full_name, email, role (PERSONEL/YONETICI), is_active, must_change_password |
-| `tobacco_transactions` | movement_type (IN/OUT), tobacco_type (CHOPPED/LEAF), amount_kg, transaction_date, receiver_name, signature_path, created_by |
+| `tobacco_transactions` | movement_type (IN/OUT), tobacco_type (CHOPPED/LEAF), amount_kg, transaction_date, receiver_name, signature_path, created_by, client_id |
 | `aromas` | name, initial_amount, remaining_amount, unit (L/KG), is_archived |
-| `aroma_logs` | aroma_id, action_type (CREATED/USED/RESTOCKED), amount, remaining_after, action_date, user_name, signature_path, created_by |
+| `aroma_logs` | aroma_id, action_type (CREATED/USED/RESTOCKED), amount, remaining_after, action_date, user_name, signature_path, created_by, client_id |
 | `tobacco_stock` (görünüm) | türe göre toplam giriş, çıkış, net stok |
 | `activity_feed` (görünüm) | tütün + aroma hareketlerinin birleşik, imzalı akışı |
 

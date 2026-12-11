@@ -20,7 +20,7 @@ export default function ActivityDetailScreen() {
   if (q.isError || !q.data) {
     return (
       <View style={{ padding: 16 }}>
-        <ErrorState message={q.isError ? toUserMessage(q.error) : 'Kayıt bulunamadı.'} onRetry={() => void q.refetch()} />
+        <ErrorState message={q.isError && !q.data ? toUserMessage(q.error) : 'Kayıt bulunamadı.'} onRetry={() => void q.refetch()} />
       </View>
     );
   }

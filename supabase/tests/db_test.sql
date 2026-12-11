@@ -92,9 +92,31 @@ end $$;
 select test.expect_error($$select public.set_aroma_archived((select id from public.aromas limit 1), true)$$, '42501');
 select test.expect_error($$update public.aroma_logs set amount = 1$$, '42501');
 
+-- Çevrimdışı kuyruk: aynı client_id iki kez gelirse tek kayıt -------------------
+select public.record_tobacco_transaction('IN', 'CHOPPED', 50, now(), 'Ayşe Yılmaz', '00000000-0000-0000-0000-00000000000b/s1.png', null, '11111111-1111-1111-1111-111111111111');
+select public.record_tobacco_transaction('IN', 'CHOPPED', 50, now(), 'Ayşe Yılmaz', '00000000-0000-0000-0000-00000000000b/s1.png', null, '11111111-1111-1111-1111-111111111111');
+do $$ begin
+  assert (select count(*) from public.tobacco_transactions where client_id = '11111111-1111-1111-1111-111111111111') = 1, 'aynı client_id tek kayıt olmalı';
+  assert (select net_kg from public.tobacco_stock where tobacco_type = 'CHOPPED') = 50, 'tekrar gönderim stoğu iki kez artırmamalı';
+end $$;
+
+-- Çevrimdışı tanımlanan aroma: id = client_id, ardından harcama
+select public.create_aroma('Karamel Aroması', 10, 'L', now() - interval '2 hours', 'Ayşe Yılmaz', '00000000-0000-0000-0000-00000000000b/s1.png', '22222222-2222-2222-2222-222222222222');
+select public.create_aroma('Karamel Aroması', 10, 'L', now() - interval '2 hours', 'Ayşe Yılmaz', '00000000-0000-0000-0000-00000000000b/s1.png', '22222222-2222-2222-2222-222222222222');
+select public.record_aroma_usage('22222222-2222-2222-2222-222222222222', 4, now() - interval '1 hour', 'Ayşe Yılmaz', '00000000-0000-0000-0000-00000000000b/s1.png', '33333333-3333-3333-3333-333333333333');
+select public.record_aroma_usage('22222222-2222-2222-2222-222222222222', 4, now() - interval '1 hour', 'Ayşe Yılmaz', '00000000-0000-0000-0000-00000000000b/s1.png', '33333333-3333-3333-3333-333333333333');
+do $$ begin
+  assert (select count(*) from public.aromas where name = 'Karamel Aroması') = 1, 'aroma tek kez tanımlanmalı';
+  assert (select remaining_amount from public.aromas where id = '22222222-2222-2222-2222-222222222222') = 6, 'harcama tek kez düşmeli';
+  assert (select count(*) from public.aroma_logs where aroma_id = '22222222-2222-2222-2222-222222222222') = 2, 'tanım + 1 harcama logu';
+end $$;
+-- Eski imzalı (client_id'siz) çağrı hâlâ çalışır
+select public.restock_aroma('22222222-2222-2222-2222-222222222222', 1, now(), 'Ayşe Yılmaz', '00000000-0000-0000-0000-00000000000b/s1.png');
+
 -- Yönetici olarak ---------------------------------------------------------
 select test.as_user('00000000-0000-0000-0000-00000000000a');
 select public.set_aroma_archived((select id from public.aromas where name = 'Vanilya Aroması'), true);
+select test.expect_error($$select public.record_tobacco_transaction('IN','CHOPPED',1,now(),'Mehmet Kaya','x/y.png',null,'11111111-1111-1111-1111-111111111111')$$, '42501');
 select test.expect_error($$select public.record_aroma_usage((select id from public.aromas where name = 'Vanilya Aroması'), 1, now(), 'Mehmet Kaya', '00000000-0000-0000-0000-00000000000b/s1.png')$$, 'SIGNATURE_REQUIRED');
 
 -- Pasif kullanıcı hiçbir şey göremez/yazamaz ---------------------------------

@@ -21,6 +21,8 @@ import {
   type Level,
 } from '@/components/ui';
 import { useAromas } from '@/features/api';
+import { useOutbox } from '@/features/offline/OutboxProvider';
+import { applyPendingToAromas } from '@/features/offline/pending';
 import { useAuth } from '@/features/auth/AuthProvider';
 import type { Aroma } from '@/lib/database.types';
 import { toUserMessage } from '@/lib/errors';
@@ -39,10 +41,11 @@ export default function AromaScreen() {
   const [showArchived, setShowArchived] = useState(false);
   const [q, setQ] = useState('');
   const aromas = useAromas(showArchived);
+  const { items: queued } = useOutbox();
 
   const items = useMemo(() => {
     const s = q.trim().toLocaleLowerCase('tr-TR');
-    const list = (aromas.data ?? []).filter((a) => !s || a.name.toLocaleLowerCase('tr-TR').includes(s));
+    const list = applyPendingToAromas(aromas.data ?? [], queued).filter((a) => !s || a.name.toLocaleLowerCase('tr-TR').includes(s));
     // önce kritik olanlar
     const rank = { critical: 0, low: 1, ok: 2 } as const;
     return [...list].sort(
@@ -51,7 +54,7 @@ export default function AromaScreen() {
         rank[levelOf(a.remaining_amount, a.initial_amount)] - rank[levelOf(b.remaining_amount, b.initial_amount)] ||
         a.name.localeCompare(b.name, 'tr'),
     );
-  }, [aromas.data, q]);
+  }, [aromas.data, queued, q]);
 
   return (
     <Screen
@@ -80,9 +83,9 @@ export default function AromaScreen() {
         </View>
       ) : null}
 
-      {aromas.isPending ? (
+      {aromas.isPending && !items.length ? (
         <Loading />
-      ) : aromas.isError ? (
+      ) : aromas.isError && !aromas.data ? (
         <ErrorState message={toUserMessage(aromas.error)} onRetry={() => void aromas.refetch()} />
       ) : items.length === 0 ? (
         <Card>
@@ -111,7 +114,7 @@ export default function AromaScreen() {
   );
 }
 
-function AromaCard({ aroma: a }: { aroma: Aroma }) {
+function AromaCard({ aroma: a }: { aroma: Aroma & { pendingCount?: number } }) {
   const { c } = useTheme();
   const ratio = a.initial_amount > 0 ? a.remaining_amount / a.initial_amount : 0;
   const level = levelOf(a.remaining_amount, a.initial_amount);
@@ -133,6 +136,11 @@ function AromaCard({ aroma: a }: { aroma: Aroma }) {
         <View style={{ marginVertical: 12 }}>
           <ProgressBar ratio={ratio} level={level} />
         </View>
+        {a.pendingCount ? (
+          <Text variant="caption" tone="accent" style={{ marginTop: -4, marginBottom: 8 }}>
+            {a.pendingCount} işlem gönderilmeyi bekliyor; miktar bunlar dahil gösteriliyor.
+          </Text>
+        ) : null}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
           <Text variant="caption" tone="muted">
             Kalan{' '}

@@ -113,6 +113,23 @@ jest.mock('@/features/api', () => ({
   useAdminUsers: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
+let mockQueued: unknown[] = [];
+jest.mock('@/features/offline/OutboxProvider', () => ({
+  QUEUED_NOTE: 'Bağlantı yok: kayıt telefonda saklandı, bağlantı gelince otomatik gönderilecek.',
+  useOutbox: () => ({
+    items: mockQueued,
+    pending: mockQueued,
+    failed: [],
+    online: true,
+    syncing: false,
+    syncNow: jest.fn(),
+    retry: jest.fn(),
+    remove: jest.fn(),
+  }),
+  useSubmitRecord: () => jest.fn(),
+}));
+jest.mock('@/features/offline/signatureStore', () => ({ signatureDisplayUri: (r: string) => r }));
+
 declare global {
   var __signed: boolean;
 }
@@ -124,6 +141,7 @@ const renderWithToast = (ui: ReactNode) => render(<ToastProvider>{ui}</ToastProv
 
 beforeEach(() => {
   mockProfile = mockAdmin;
+  mockQueued = [];
   globalThis.__signed = false;
   jest.clearAllMocks();
 });
@@ -156,7 +174,7 @@ it('Tütün: miktar ve imza zorunlu, giden üründe stok sınırı uygulanır, g
   expect(mockRecord).not.toHaveBeenCalled();
 
   globalThis.__signed = true;
-  mockRecord.mockResolvedValueOnce({});
+  mockRecord.mockResolvedValueOnce({ status: 'synced' });
   await fireEvent.press(screen.getByText('Kaydet'));
   await waitFor(() => expect(mockRecord).toHaveBeenCalledTimes(1));
   expect(mockRecord.mock.calls[0][0]).toMatchObject({
@@ -185,9 +203,12 @@ it('Aroma detay: kalan miktar canlı hesaplanır, fazlası engellenir', async ()
   expect(screen.getByText('27,2 L')).toBeTruthy();
 
   globalThis.__signed = true;
-  mockMove.mockResolvedValueOnce({ remaining_after: 27.2 });
+  mockMove.mockResolvedValueOnce({ status: 'queued' });
   await fireEvent.press(screen.getByText('Stok eklemeyi kaydet'));
-  await waitFor(() => expect(mockMove).toHaveBeenCalledWith(expect.objectContaining({ aromaId: 'a1', amount: 20, kind: 'RESTOCK' })));
+  await waitFor(() =>
+    expect(mockMove).toHaveBeenCalledWith(expect.objectContaining({ aroma: expect.objectContaining({ id: 'a1' }), amount: 20, kind: 'RESTOCK' })),
+  );
+  expect(await screen.findByText(/20 L eklendi\. Yeni stok: 27,2 L\. Bağlantı yok/)).toBeTruthy();
 });
 
 it('Yönetim: özet, personel araması ve geçmiş', async () => {
@@ -217,4 +238,22 @@ it('Personel ekleme: ad soyaddan e-posta önerir', async () => {
   // useLocalSearchParams id=a1 → kullanıcı yok, "yeni" formu açılır
   await fireEvent.changeText(screen.getByPlaceholderText('Örn. Can Öztürk'), 'Şule Çağlayan');
   expect(screen.getByDisplayValue('sule.caglayan@firmaadi.com')).toBeTruthy();
+});
+
+it('Çevrimdışı: bekleyen kayıt listede görünür ve stoğa yansır', async () => {
+  mockQueued = [
+    {
+      id: 'q1', kind: 'TOBACCO', movement: 'IN', tobaccoType: 'CHOPPED', amountKg: 100, userId: 'u1', signatureRef: 'file:///q1.png',
+      date: '2026-12-11T09:00:00Z', personName: 'Mehmet Kaya', createdAt: '2026-12-11T09:00:00Z', status: 'pending', attempts: 1,
+    },
+  ];
+  await renderWithToast(<Tobacco />);
+  expect(screen.getByText('1.420,75 kg')).toBeTruthy(); // 1320,75 + 100 bekleyen
+  expect(screen.getByText('Bekliyor')).toBeTruthy();
+
+  globalThis.__signed = true;
+  mockRecord.mockResolvedValueOnce({ status: 'queued' });
+  await fireEvent.changeText(screen.getByLabelText('Tütün miktarı, kilogram'), '5');
+  await fireEvent.press(screen.getByText('Kaydet'));
+  expect(await screen.findByText(/5 kg doğranmış tütün girişi alındı\. Bağlantı yok/)).toBeTruthy();
 });

@@ -1,25 +1,30 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { ChevronRight, KeyRound, LogOut } from 'lucide-react-native';
+import { ChevronRight, CloudUpload, KeyRound, LogOut } from 'lucide-react-native';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Avatar, Badge, Card, Screen, Text, TopBar } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { useOutbox } from '@/features/offline/OutboxProvider';
 import { formatDateTime } from '@/lib/format';
 import { fonts, useTheme } from '@/theme';
 
 export default function ProfileScreen() {
   const { c } = useTheme();
   const { profile, signOut } = useAuth();
+  const { items: queued } = useOutbox();
   if (!profile) return null;
   const admin = profile.role === 'YONETICI';
 
   const confirmSignOut = () => {
+    const msg = queued.length
+      ? `${queued.length} kaydınız henüz gönderilmedi. Kayıtlar bu telefonda kalır ve tekrar giriş yaptığınızda gönderilir. Yine de çıkış yapılsın mı?`
+      : 'Oturumunuz bu cihazda kapatılacak.';
     if (Platform.OS === 'web') {
-      if (window.confirm('Oturumunuz bu cihazda kapatılacak.')) void signOut();
+      if (window.confirm(msg)) void signOut();
       return;
     }
-    Alert.alert('Çıkış yap', 'Oturumunuz bu cihazda kapatılacak.', [
+    Alert.alert('Çıkış yap', msg, [
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Çıkış yap', style: 'destructive', onPress: () => void signOut() },
     ]);
@@ -43,6 +48,11 @@ export default function ProfileScreen() {
       </Card>
 
       <Card padded={false} style={{ marginTop: 16 }}>
+        <MenuRow
+          icon={<CloudUpload size={20} color={c.primaryText} />}
+          label={queued.length ? `Bekleyen kayıtlar (${queued.length})` : 'Bekleyen kayıtlar'}
+          onPress={() => router.push('/outbox')}
+        />
         <MenuRow icon={<KeyRound size={20} color={c.primaryText} />} label="Şifre değiştir" onPress={() => router.push('/password')} />
         <MenuRow icon={<LogOut size={20} color={c.danger} />} label="Çıkış yap" danger onPress={confirmSignOut} last />
       </Card>
