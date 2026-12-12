@@ -81,7 +81,7 @@ scripts/
    ```bash
    npx supabase login
    npx supabase link --project-ref <proje-ref>
-   npx supabase db push
+   npx supabase db push --remote
    ```
 3. **Authentication → Sign In / Providers:**
    - "Allow new users to sign up" ayarını **kapatın**. Hesapları yalnızca yöneticiler açar.
